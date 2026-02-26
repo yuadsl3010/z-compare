@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>文本比较工具</title>
+  <script>
+    (function(){
+      var p=localStorage.getItem('diff-theme')||'auto';
+      var d=p==='auto'?(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):p;
+      document.documentElement.dataset.theme=d;
+    })();
+  </script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -25,6 +32,34 @@
       --mod-bg: #fef8ec;
       --mod-hl: #d97c0a;
       --eq-text: #8b90b0;
+      --empty-stripe1: #e2e6f3;
+      --empty-stripe2: #d2d8ed;
+      --textarea-focus: #f5f7ff;
+      --scrollbar-thumb: #cdd3e8;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f1117;
+      --surface: #181b2a;
+      --surface2: #222640;
+      --border: #313658;
+      --accent: #7b8cf8;
+      --accent-dim: #6070f0;
+      --text: #dde1f5;
+      --text-muted: #6b729a;
+      --add-bg: #0b2018;
+      --add-line: #2a9454;
+      --add-hl: #3ecf84;
+      --del-bg: #200f0f;
+      --del-line: #a04040;
+      --del-hl: #f07070;
+      --mod-bg: #1e1608;
+      --mod-hl: #e09030;
+      --eq-text: #4a5070;
+      --empty-stripe1: #1e2238;
+      --empty-stripe2: #181b2e;
+      --textarea-focus: #1e2135;
+      --scrollbar-thumb: #313658;
     }
 
     html, body {
@@ -54,6 +89,36 @@
     header p  { font-size: .76rem; color: var(--text-muted); margin-top: 1px; }
     .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 
+    /* ── Theme selector ── */
+    .theme-selector { position: relative; display: flex; align-items: center; }
+    .theme-btn {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 11px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-size: .81rem; font-weight: 500;
+      cursor: pointer; transition: background .15s; white-space: nowrap; user-select: none;
+    }
+    .theme-btn:hover { background: var(--border); }
+    .theme-btn .caret { font-size: .58rem; opacity: .5; transition: transform .15s; }
+    .theme-selector.open .caret { transform: rotate(180deg); }
+    .theme-dropdown {
+      display: none; position: absolute; top: calc(100% + 6px); right: 0;
+      min-width: 148px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 8px 28px rgba(0,0,0,.18); overflow: hidden; z-index: 200;
+    }
+    .theme-selector.open .theme-dropdown { display: block; }
+    .theme-option {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 14px; font-size: .82rem; cursor: pointer;
+      transition: background .12s; color: var(--text);
+    }
+    .theme-option:hover { background: var(--surface2); }
+    .theme-option.active { color: var(--accent); font-weight: 600; }
+    .theme-option .theme-icon { font-size: 1rem; line-height: 1; }
+    .theme-option .check { margin-left: auto; font-size: .75rem; opacity: 0; }
+    .theme-option.active .check { opacity: 1; }
+
     /* ── Language selector ── */
     .lang-selector { position: relative; display: flex; align-items: center; }
     .lang-btn {
@@ -70,7 +135,7 @@
       display: none; position: absolute; top: calc(100% + 6px); right: 0;
       min-width: 148px; background: var(--surface);
       border: 1px solid var(--border); border-radius: 10px;
-      box-shadow: 0 8px 28px rgba(30,34,64,.12); overflow: hidden; z-index: 200;
+      box-shadow: 0 8px 28px rgba(0,0,0,.18); overflow: hidden; z-index: 200;
     }
     .lang-selector.open .lang-dropdown { display: block; }
     .lang-option {
@@ -187,7 +252,7 @@
       font-size: .84rem; line-height: 1.6; padding: 14px; tab-size: 4;
     }
     textarea::placeholder { color: var(--text-muted); }
-    textarea:focus { background: #f5f7ff; }
+    textarea:focus { background: var(--textarea-focus); }
 
     /* ── Diff view (replaces textarea in-place) ── */
     .diff-view {
@@ -214,8 +279,8 @@
     .row-empty .diff-cell {
       background: repeating-linear-gradient(
         -45deg,
-        #e2e6f3 0px, #e2e6f3 4px,
-        #d2d8ed 4px, #d2d8ed 8px
+        var(--empty-stripe1) 0px, var(--empty-stripe1) 4px,
+        var(--empty-stripe2) 4px, var(--empty-stripe2) 8px
       );
       border-left: 3px solid transparent;
     }
@@ -225,8 +290,8 @@
     .row-empty .line-num  {
       background: repeating-linear-gradient(
         -45deg,
-        #e2e6f3 0px, #e2e6f3 4px,
-        #d2d8ed 4px, #d2d8ed 8px
+        var(--empty-stripe1) 0px, var(--empty-stripe1) 4px,
+        var(--empty-stripe2) 4px, var(--empty-stripe2) 8px
       );
       opacity: .6;
     }
@@ -265,8 +330,8 @@
     /* Scrollbar */
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
-    ::-webkit-scrollbar-thumb:hover { background: #b0b8d8; }
+    ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--border); }
 
     input[type=file] { display: none; }
 
@@ -295,6 +360,24 @@
     <p data-i18n="subtitle"></p>
   </div>
   <div class="header-right">
+    <div class="theme-selector" id="themeSelector">
+      <button class="theme-btn" onclick="toggleThemeMenu(event)">
+        <span id="themeIcon">☀️</span>
+        <span id="themeLabel"></span>
+        <span class="caret">▼</span>
+      </button>
+      <div class="theme-dropdown">
+        <div class="theme-option" data-theme-val="light" onclick="selectTheme('light')">
+          <span class="theme-icon">☀️</span> <span data-i18n="themeLight"></span> <span class="check">✓</span>
+        </div>
+        <div class="theme-option" data-theme-val="dark" onclick="selectTheme('dark')">
+          <span class="theme-icon">🌙</span> <span data-i18n="themeDark"></span> <span class="check">✓</span>
+        </div>
+        <div class="theme-option" data-theme-val="auto" onclick="selectTheme('auto')">
+          <span class="theme-icon">💻</span> <span data-i18n="themeAuto"></span> <span class="check">✓</span>
+        </div>
+      </div>
+    </div>
     <div class="lang-selector" id="langSelector">
       <button class="lang-btn" onclick="toggleLangMenu(event)">
         <span>🌐</span>
@@ -391,6 +474,9 @@ const LANGS = {
     identical: '两段文本完全相同，无差异',
     empty: '（无内容）',
     fileError: '文件读取失败，请检查文件是否可访问',
+    themeLight: '浅色',
+    themeDark: '深色',
+    themeAuto: '跟随系统',
   },
   'en': {
     _label: 'English',
@@ -415,6 +501,9 @@ const LANGS = {
     identical: 'The two texts are identical — no differences found',
     empty: '(empty)',
     fileError: 'Failed to read file. Please check if the file is accessible.',
+    themeLight: 'Light',
+    themeDark: 'Dark',
+    themeAuto: 'System',
   },
   'ja': {
     _label: '日本語',
@@ -439,6 +528,9 @@ const LANGS = {
     identical: '2つのテキストは完全に同一です — 差分なし',
     empty: '（空）',
     fileError: 'ファイルの読み込みに失敗しました。',
+    themeLight: 'ライト',
+    themeDark: 'ダーク',
+    themeAuto: 'システム',
   },
 };
 
@@ -464,6 +556,7 @@ function applyLang() {
   document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
   document.querySelectorAll('.lang-option').forEach(el => { el.classList.toggle('active', el.dataset.lang === currentLang); });
+  applyTheme(currentTheme);
   if (lastOps) renderDiff(lastOps);
 }
 
@@ -477,7 +570,52 @@ function selectLang(lang) {
   document.getElementById('langSelector').classList.remove('open');
   applyLang();
 }
-document.addEventListener('click', () => document.getElementById('langSelector').classList.remove('open'));
+document.addEventListener('click', () => {
+  document.getElementById('langSelector').classList.remove('open');
+  document.getElementById('themeSelector').classList.remove('open');
+});
+
+// ─────────────────────────────────────────────
+//  Theme
+// ─────────────────────────────────────────────
+const THEME_ICONS = { light: '☀️', dark: '🌙', auto: '💻' };
+
+function resolveTheme(pref) {
+  if (pref === 'auto') {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  }
+  return pref;
+}
+
+function applyTheme(pref) {
+  const actual = resolveTheme(pref);
+  document.documentElement.dataset.theme = actual;
+  document.getElementById('themeIcon').textContent = THEME_ICONS[pref] || THEME_ICONS.auto;
+  document.getElementById('themeLabel').textContent = t('theme' + pref.charAt(0).toUpperCase() + pref.slice(1));
+  document.querySelectorAll('.theme-option').forEach(el => {
+    el.classList.toggle('active', el.dataset.themeVal === pref);
+  });
+}
+
+function toggleThemeMenu(e) {
+  e.stopPropagation();
+  document.getElementById('langSelector').classList.remove('open');
+  document.getElementById('themeSelector').classList.toggle('open');
+}
+
+function selectTheme(pref) {
+  currentTheme = pref;
+  localStorage.setItem('diff-theme', pref);
+  document.getElementById('themeSelector').classList.remove('open');
+  applyTheme(pref);
+}
+
+let currentTheme = localStorage.getItem('diff-theme') || 'auto';
+
+// Listen for system theme changes when in auto mode
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+  if (currentTheme === 'auto') applyTheme('auto');
+});
 
 // ─────────────────────────────────────────────
 //  Utilities
@@ -707,6 +845,7 @@ function swapPanels() {
   const na=document.getElementById('nameA'), nb=document.getElementById('nameB');
   [ta.value,tb.value]=[tb.value,ta.value];
   [na.textContent,nb.textContent]=[nb.textContent,na.textContent];
+  if (ta.value || tb.value) runDiff();
 }
 
 function clearAll() {
@@ -752,6 +891,7 @@ document.addEventListener('keydown', e => {
 // ─────────────────────────────────────────────
 //  Init
 // ─────────────────────────────────────────────
+applyTheme(currentTheme);
 applyLang();
 </script>
 </body>
