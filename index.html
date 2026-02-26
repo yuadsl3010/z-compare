@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>文本比较工具</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f0f2f8;
+      --surface: #ffffff;
+      --surface2: #e8ecf5;
+      --border: #cdd3e8;
+      --accent: #4f63f5;
+      --accent-dim: #3a4fd4;
+      --text: #1e2240;
+      --text-muted: #7a82a8;
+      --add-bg: #eafaf2;
+      --add-line: #52c788;
+      --add-hl: #1aad56;
+      --del-bg: #fdf0f0;
+      --del-line: #f08080;
+      --del-hl: #d63c3c;
+      --mod-bg: #fef8ec;
+      --mod-hl: #d97c0a;
+      --eq-text: #8b90b0;
+    }
+
+    html, body {
+      height: 100%;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* ── Header ── */
+    header {
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface);
+      flex-shrink: 0;
+    }
+    header svg { flex-shrink: 0; }
+    header h1 { font-size: 1.05rem; font-weight: 700; letter-spacing: .02em; }
+    header p  { font-size: .76rem; color: var(--text-muted); margin-top: 1px; }
+    .header-right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+
+    /* ── Language selector ── */
+    .lang-selector { position: relative; display: flex; align-items: center; }
+    .lang-btn {
+      display: flex; align-items: center; gap: 6px;
+      padding: 5px 11px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-size: .81rem; font-weight: 500;
+      cursor: pointer; transition: background .15s; white-space: nowrap; user-select: none;
+    }
+    .lang-btn:hover { background: var(--border); }
+    .lang-btn .caret { font-size: .58rem; opacity: .5; transition: transform .15s; }
+    .lang-selector.open .caret { transform: rotate(180deg); }
+    .lang-dropdown {
+      display: none; position: absolute; top: calc(100% + 6px); right: 0;
+      min-width: 148px; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 10px;
+      box-shadow: 0 8px 28px rgba(30,34,64,.12); overflow: hidden; z-index: 200;
+    }
+    .lang-selector.open .lang-dropdown { display: block; }
+    .lang-option {
+      display: flex; align-items: center; gap: 10px;
+      padding: 9px 14px; font-size: .82rem; cursor: pointer;
+      transition: background .12s; color: var(--text);
+    }
+    .lang-option:hover { background: var(--surface2); }
+    .lang-option.active { color: var(--accent); font-weight: 600; }
+    .lang-option .flag { font-size: 1.1rem; line-height: 1; }
+    .lang-option .check { margin-left: auto; font-size: .75rem; opacity: 0; }
+    .lang-option.active .check { opacity: 1; }
+
+    /* ── Toolbar ── */
+    .toolbar {
+      padding: 9px 24px; display: flex; align-items: center; gap: 10px;
+      border-bottom: 1px solid var(--border); background: var(--surface);
+      flex-wrap: wrap; flex-shrink: 0;
+    }
+    .view-toggle {
+      display: flex; background: var(--bg);
+      border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+    }
+    .view-toggle button {
+      padding: 5px 14px; font-size: .81rem; font-weight: 500;
+      background: transparent; color: var(--text-muted);
+      border: none; cursor: pointer; transition: background .15s, color .15s;
+    }
+    .view-toggle button.active { background: var(--accent); color: #fff; }
+    .btn {
+      padding: 6px 16px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface2); color: var(--text); font-size: .82rem;
+      font-weight: 500; cursor: pointer; transition: background .15s;
+    }
+    .btn:hover { background: var(--border); }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn.primary:hover { background: var(--accent-dim); border-color: var(--accent-dim); }
+    .btn.ghost {
+      background: transparent; border-color: var(--accent); color: var(--accent);
+    }
+    .btn.ghost:hover { background: rgba(79,99,245,.08); }
+
+    .stats { font-size: .79rem; color: var(--text-muted); display: flex; gap: 12px; margin-left: auto; }
+    .stats span { display: flex; align-items: center; gap: 5px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .dot.add { background: var(--add-hl); }
+    .dot.del { background: var(--del-hl); }
+    .dot.mod { background: var(--mod-hl); }
+
+    /* ── Main panel area ── */
+    .input-area {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1px;
+      background: var(--border);
+      flex: 1;
+      overflow: hidden;
+      min-height: 0;
+    }
+    /* unified mode collapses to single column */
+    .input-area.unified { grid-template-columns: 1fr; }
+    .input-area.unified #panelWrapB { display: none; }
+
+    .panel-wrap {
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 0;
+    }
+    .panel-header {
+      padding: 7px 14px; display: flex; align-items: center; gap: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: .81rem; font-weight: 600; color: var(--text-muted);
+      flex-shrink: 0;
+    }
+    .panel-header .label { flex: 1; }
+    .panel-header .file-btn {
+      padding: 3px 10px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--surface2); color: var(--text-muted); font-size: .74rem;
+      cursor: pointer; transition: background .15s; white-space: nowrap;
+    }
+    .panel-header .file-btn:hover { background: var(--border); color: var(--text); }
+    .panel-header .filename {
+      max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      color: var(--accent); font-weight: 400; font-size: .74rem;
+    }
+    .edit-back-btn {
+      padding: 3px 10px; border-radius: 6px;
+      border: 1px solid var(--accent); background: rgba(79,99,245,.07);
+      color: var(--accent); font-size: .74rem; font-weight: 500;
+      cursor: pointer; transition: background .15s; white-space: nowrap;
+      display: none;
+    }
+    .edit-back-btn:hover { background: rgba(79,99,245,.15); }
+
+    /* edit mode: show textareas, hide diff views */
+    body[data-mode="edit"] textarea     { display: block; }
+    body[data-mode="edit"] .diff-view   { display: none !important; }
+    body[data-mode="edit"] .edit-back-btn { display: none !important; }
+    body[data-mode="edit"] .file-btn    { display: inline-block; }
+
+    /* diff mode: hide textareas, show diff views */
+    body[data-mode="diff"] textarea     { display: none; }
+    body[data-mode="diff"] .diff-view   { display: block; }
+    body[data-mode="diff"] .edit-back-btn { display: inline-block; }
+    body[data-mode="diff"] .file-btn    { display: none; }
+
+    textarea {
+      flex: 1; width: 100%; min-height: 0;
+      background: var(--surface); color: var(--text);
+      border: none; outline: none; resize: none;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace;
+      font-size: .84rem; line-height: 1.6; padding: 14px; tab-size: 4;
+    }
+    textarea::placeholder { color: var(--text-muted); }
+    textarea:focus { background: #f5f7ff; }
+
+    /* ── Diff view (replaces textarea in-place) ── */
+    .diff-view {
+      flex: 1; overflow: auto; min-height: 0;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Courier New', monospace;
+      font-size: .82rem; line-height: 1.6;
+    }
+
+    /* Diff rows */
+    .diff-row { display: flex; min-width: 0; }
+    .diff-row:hover .diff-cell { filter: brightness(.97); }
+    .line-num {
+      width: 44px; min-width: 44px; padding: 0 8px; text-align: right;
+      color: var(--text-muted); opacity: .5; user-select: none;
+      font-size: .73rem; line-height: 1.6; border-right: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .diff-cell { flex: 1; padding: 1px 12px; white-space: pre; overflow-x: visible; min-width: 0; }
+
+    .row-add   .diff-cell { background: var(--add-bg); border-left: 3px solid var(--add-line); }
+    .row-del   .diff-cell { background: var(--del-bg); border-left: 3px solid var(--del-line); }
+    .row-mod   .diff-cell { background: var(--mod-bg); border-left: 3px solid var(--mod-hl); }
+    .row-eq    .diff-cell { color: var(--eq-text); }
+    .row-empty .diff-cell {
+      background: repeating-linear-gradient(
+        -45deg,
+        #e2e6f3 0px, #e2e6f3 4px,
+        #d2d8ed 4px, #d2d8ed 8px
+      );
+      border-left: 3px solid transparent;
+    }
+    .row-add   .line-num  { background: var(--add-bg); }
+    .row-del   .line-num  { background: var(--del-bg); }
+    .row-mod   .line-num  { background: var(--mod-bg); }
+    .row-empty .line-num  {
+      background: repeating-linear-gradient(
+        -45deg,
+        #e2e6f3 0px, #e2e6f3 4px,
+        #d2d8ed 4px, #d2d8ed 8px
+      );
+      opacity: .6;
+    }
+
+    .hl-add { background: rgba(26,173,86,.28); border-radius: 2px; }
+    .hl-del { background: rgba(214,60,60,.22); border-radius: 2px; }
+
+    /* Unified diff rows */
+    .unified-row { display: flex; }
+    .unified-row:hover .unified-cell { filter: brightness(.97); }
+    .unified-nums {
+      display: flex; gap: 2px; min-width: 88px; width: 88px; padding: 0 4px;
+      user-select: none; border-right: 1px solid var(--border); flex-shrink: 0;
+    }
+    .unified-num { width: 40px; text-align: right; font-size: .73rem; color: var(--text-muted); opacity: .5; line-height: 1.6; }
+    .unified-sign { width: 18px; min-width: 18px; text-align: center; font-weight: 700; line-height: 1.6; user-select: none; }
+    .unified-cell { flex: 1; padding: 1px 10px; white-space: pre; overflow-x: auto; }
+    .unified-add .unified-sign { color: var(--add-hl); }
+    .unified-del .unified-sign { color: var(--del-hl); }
+    .unified-add .unified-cell { background: var(--add-bg); border-left: 3px solid var(--add-line); }
+    .unified-del .unified-cell { background: var(--del-bg); border-left: 3px solid var(--del-line); }
+    .unified-eq  .unified-cell { color: var(--eq-text); }
+    .unified-hunk {
+      background: var(--surface2); color: var(--accent); font-size: .73rem;
+      padding: 3px 14px; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    }
+
+    /* Identical / empty state */
+    .diff-notice {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      height: 100%; min-height: 160px; color: var(--text-muted); gap: 10px; padding: 24px;
+    }
+    .diff-notice svg { opacity: .25; }
+    .diff-notice p { font-size: .86rem; text-align: center; }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #b0b8d8; }
+
+    input[type=file] { display: none; }
+
+    @media (max-width: 680px) {
+      .input-area { grid-template-columns: 1fr !important; }
+      #panelWrapB { display: none; }
+      .stats { display: none; }
+    }
+  </style>
+</head>
+<body data-mode="edit">
+
+<!-- ── HEADER ── -->
+<header>
+  <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
+    <rect width="28" height="28" rx="7" fill="#4f63f5"/>
+    <rect x="6" y="8"  width="7"  height="2" rx="1" fill="white"/>
+    <rect x="6" y="13" width="10" height="2" rx="1" fill="white"/>
+    <rect x="6" y="18" width="5"  height="2" rx="1" fill="white"/>
+    <rect x="17" y="8"  width="5"  height="2" rx="1" fill="rgba(255,255,255,.4)"/>
+    <rect x="17" y="13" width="5"  height="2" rx="1" fill="rgba(255,255,255,.7)"/>
+    <rect x="17" y="18" width="7"  height="2" rx="1" fill="rgba(255,255,255,.4)"/>
+  </svg>
+  <div>
+    <h1 data-i18n="title"></h1>
+    <p data-i18n="subtitle"></p>
+  </div>
+  <div class="header-right">
+    <div class="lang-selector" id="langSelector">
+      <button class="lang-btn" onclick="toggleLangMenu(event)">
+        <span>🌐</span>
+        <span id="langLabel"></span>
+        <span class="caret">▼</span>
+      </button>
+      <div class="lang-dropdown">
+        <div class="lang-option" data-lang="zh-CN" onclick="selectLang('zh-CN')">
+          <span class="flag">🇨🇳</span> 简体中文 <span class="check">✓</span>
+        </div>
+        <div class="lang-option" data-lang="en" onclick="selectLang('en')">
+          <span class="flag">🇺🇸</span> English <span class="check">✓</span>
+        </div>
+        <div class="lang-option" data-lang="ja" onclick="selectLang('ja')">
+          <span class="flag">🇯🇵</span> 日本語 <span class="check">✓</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<!-- ── TOOLBAR ── -->
+<div class="toolbar">
+  <div class="view-toggle">
+    <button id="btnSideBySide" class="active" onclick="setView('side')" data-i18n="viewSide"></button>
+    <button id="btnUnified"                   onclick="setView('unified')" data-i18n="viewUnified"></button>
+  </div>
+  <button class="btn" onclick="swapPanels()" data-i18n="swap"></button>
+  <button class="btn" onclick="clearAll()"   data-i18n="clear"></button>
+  <button class="btn primary" onclick="runDiff()" data-i18n="compare"></button>
+  <div class="stats" id="stats" style="display:none">
+    <span><span class="dot add"></span><span id="statAdd">0</span>&nbsp;<span data-i18n="statAdd"></span></span>
+    <span><span class="dot del"></span><span id="statDel">0</span>&nbsp;<span data-i18n="statDel"></span></span>
+    <span><span class="dot mod"></span><span id="statMod">0</span>&nbsp;<span data-i18n="statMod"></span></span>
+  </div>
+</div>
+
+<!-- ── PANELS ── -->
+<div class="input-area" id="inputArea">
+
+  <!-- Panel A -->
+  <div class="panel-wrap" id="panelWrapA">
+    <div class="panel-header">
+      <span class="label" data-i18n="panelA"></span>
+      <span class="filename" id="nameA"></span>
+      <label class="file-btn" for="fileA" data-i18n="openFile"></label>
+      <button class="edit-back-btn" onclick="exitDiff()" data-i18n="editMode"></button>
+    </div>
+    <textarea id="textA" data-i18n-placeholder="placeholderA" spellcheck="false"></textarea>
+    <div class="diff-view" id="diffViewA"></div>
+    <input type="file" id="fileA" accept="*/*" onchange="loadFile('A', this)">
+  </div>
+
+  <!-- Panel B -->
+  <div class="panel-wrap" id="panelWrapB">
+    <div class="panel-header">
+      <span class="label" data-i18n="panelB"></span>
+      <span class="filename" id="nameB"></span>
+      <label class="file-btn" for="fileB" data-i18n="openFile"></label>
+      <button class="edit-back-btn" onclick="exitDiff()" data-i18n="editMode"></button>
+    </div>
+    <textarea id="textB" data-i18n-placeholder="placeholderB" spellcheck="false"></textarea>
+    <div class="diff-view" id="diffViewB"></div>
+    <input type="file" id="fileB" accept="*/*" onchange="loadFile('B', this)">
+  </div>
+
+</div>
+
+<script>
+// ─────────────────────────────────────────────
+//  i18n
+// ─────────────────────────────────────────────
+const LANGS = {
+  'zh-CN': {
+    _label: '中文',
+    title: '文本比较工具',
+    subtitle: '支持本地文件读取 · 纯前端运行 · 无需网络',
+    viewSide: '并排视图',
+    viewUnified: '统一视图',
+    swap: '⇄ 交换',
+    clear: '✕ 清空',
+    compare: '比较 ▶',
+    editMode: '✎ 编辑',
+    statAdd: '新增',
+    statDel: '删除',
+    statMod: '修改',
+    panelA: '原始文本',
+    panelB: '对比文本',
+    openFile: '📂 打开文件',
+    placeholderA: '在此粘贴或输入原始文本，也可点击「打开文件」加载本地文件…',
+    placeholderB: '在此粘贴或输入对比文本，也可点击「打开文件」加载本地文件…',
+    diffColA: '原始',
+    diffColB: '对比',
+    identical: '两段文本完全相同，无差异',
+    empty: '（无内容）',
+    fileError: '文件读取失败，请检查文件是否可访问',
+  },
+  'en': {
+    _label: 'English',
+    title: 'Text Diff Tool',
+    subtitle: 'Local file support · Runs entirely in browser · No network needed',
+    viewSide: 'Side by Side',
+    viewUnified: 'Unified',
+    swap: '⇄ Swap',
+    clear: '✕ Clear',
+    compare: 'Compare ▶',
+    editMode: '✎ Edit',
+    statAdd: 'Added',
+    statDel: 'Deleted',
+    statMod: 'Modified',
+    panelA: 'Original',
+    panelB: 'Modified',
+    openFile: '📂 Open File',
+    placeholderA: 'Paste or type original text here, or click "Open File" to load a local file…',
+    placeholderB: 'Paste or type modified text here, or click "Open File" to load a local file…',
+    diffColA: 'Original',
+    diffColB: 'Modified',
+    identical: 'The two texts are identical — no differences found',
+    empty: '(empty)',
+    fileError: 'Failed to read file. Please check if the file is accessible.',
+  },
+  'ja': {
+    _label: '日本語',
+    title: 'テキスト比較ツール',
+    subtitle: 'ローカルファイル対応 · ブラウザのみで動作 · ネット不要',
+    viewSide: '左右表示',
+    viewUnified: '統合表示',
+    swap: '⇄ 入れ替え',
+    clear: '✕ クリア',
+    compare: '比較 ▶',
+    editMode: '✎ 編集',
+    statAdd: '追加',
+    statDel: '削除',
+    statMod: '変更',
+    panelA: '元のテキスト',
+    panelB: '変更後テキスト',
+    openFile: '📂 ファイルを開く',
+    placeholderA: '元のテキストをここに貼り付けるか入力してください…',
+    placeholderB: '変更後テキストをここに貼り付けるか入力してください…',
+    diffColA: '元',
+    diffColB: '変更後',
+    identical: '2つのテキストは完全に同一です — 差分なし',
+    empty: '（空）',
+    fileError: 'ファイルの読み込みに失敗しました。',
+  },
+};
+
+function detectLang() {
+  const saved = localStorage.getItem('diff-lang');
+  if (saved && LANGS[saved]) return saved;
+  for (const locale of (navigator.languages || [navigator.language])) {
+    const l = locale.toLowerCase();
+    if (l.startsWith('zh')) return 'zh-CN';
+    if (l.startsWith('ja')) return 'ja';
+    if (l.startsWith('en')) return 'en';
+  }
+  return 'en';
+}
+let currentLang = detectLang();
+
+function t(key) { return (LANGS[currentLang] || LANGS['en'])[key] || key; }
+
+function applyLang() {
+  document.documentElement.lang = currentLang;
+  document.title = t('title');
+  document.getElementById('langLabel').textContent = LANGS[currentLang]._label;
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('.lang-option').forEach(el => { el.classList.toggle('active', el.dataset.lang === currentLang); });
+  if (lastOps) renderDiff(lastOps);
+}
+
+function toggleLangMenu(e) {
+  e.stopPropagation();
+  document.getElementById('langSelector').classList.toggle('open');
+}
+function selectLang(lang) {
+  currentLang = lang;
+  localStorage.setItem('diff-lang', lang);
+  document.getElementById('langSelector').classList.remove('open');
+  applyLang();
+}
+document.addEventListener('click', () => document.getElementById('langSelector').classList.remove('open'));
+
+// ─────────────────────────────────────────────
+//  Utilities
+// ─────────────────────────────────────────────
+function esc(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ─────────────────────────────────────────────
+//  LCS diff
+// ─────────────────────────────────────────────
+function lcs(a, b) {
+  const m = a.length, n = b.length;
+  if (m * n > 4_000_000) return [];
+  const dp = new Array(m+1).fill(null).map(() => new Int32Array(n+1));
+  for (let i = 1; i <= m; i++)
+    for (let j = 1; j <= n; j++)
+      dp[i][j] = a[i-1]===b[j-1] ? dp[i-1][j-1]+1 : Math.max(dp[i-1][j],dp[i][j-1]);
+  const res = [];
+  let i = m, j = n;
+  while (i>0 && j>0) {
+    if (a[i-1]===b[j-1]) { res.push([i-1,j-1]); i--; j--; }
+    else if (dp[i-1][j]>=dp[i][j-1]) i--;
+    else j--;
+  }
+  return res.reverse();
+}
+
+function diffLines(textA, textB) {
+  const a = textA==='' ? [] : textA.split('\n');
+  const b = textB==='' ? [] : textB.split('\n');
+  const common = lcs(a, b);
+  const ops = [];
+  let ai=0, bi=0, ci=0;
+  while (ci <= common.length) {
+    const [ca, cb] = ci < common.length ? common[ci] : [a.length, b.length];
+    while (ai<ca || bi<cb) {
+      const hasA=ai<ca, hasB=bi<cb;
+      if (hasA && hasB)      { ops.push({type:'mod',aIdx:ai,bIdx:bi,aText:a[ai],bText:b[bi]}); ai++;bi++; }
+      else if (hasA)         { ops.push({type:'del',aIdx:ai,bIdx:null,aText:a[ai],bText:''}); ai++; }
+      else                   { ops.push({type:'add',aIdx:null,bIdx:bi,aText:'',bText:b[bi]}); bi++; }
+    }
+    if (ci < common.length) { ops.push({type:'eq',aIdx:ca,bIdx:cb,aText:a[ca],bText:b[cb]}); ai=ca+1;bi=cb+1; }
+    ci++;
+  }
+  return ops;
+}
+
+function charDiff(a, b) {
+  const la=[...a], lb=[...b], m=la.length, n=lb.length;
+  if (m+n>600) return [esc(a),esc(b)];
+  const dp = new Array(m+1).fill(null).map(()=>new Int32Array(n+1));
+  for (let i=1;i<=m;i++) for (let j=1;j<=n;j++)
+    dp[i][j] = la[i-1]===lb[j-1] ? dp[i-1][j-1]+1 : Math.max(dp[i-1][j],dp[i][j-1]);
+  const sA=[], sB=[];
+  let i=m, j=n;
+  while (i>0||j>0) {
+    if (i>0&&j>0&&la[i-1]===lb[j-1]) { sA.unshift({t:'eq',c:la[i-1]}); sB.unshift({t:'eq',c:lb[j-1]}); i--;j--; }
+    else if (j>0&&(i===0||dp[i][j-1]>=dp[i-1][j])) { sB.unshift({t:'add',c:lb[j-1]}); j--; }
+    else { sA.unshift({t:'del',c:la[i-1]}); i--; }
+  }
+  const r=(segs,cls)=>segs.map(s=>s.t==='eq'?esc(s.c):`<span class="${cls}">${esc(s.c)}</span>`).join('');
+  return [r(sA,'hl-del'), r(sB,'hl-add')];
+}
+
+// ─────────────────────────────────────────────
+//  State
+// ─────────────────────────────────────────────
+let currentView = 'side';
+let lastOps = null;
+
+function setView(v) {
+  currentView = v;
+  document.getElementById('btnSideBySide').classList.toggle('active', v==='side');
+  document.getElementById('btnUnified').classList.toggle('active', v==='unified');
+  if (lastOps) renderDiff(lastOps);
+}
+
+// ─────────────────────────────────────────────
+//  Diff runner
+// ─────────────────────────────────────────────
+function runDiff() {
+  const a = document.getElementById('textA').value;
+  const b = document.getElementById('textB').value;
+  lastOps = diffLines(a, b);
+  document.body.dataset.mode = 'diff';
+  renderDiff(lastOps);
+  updateStats(lastOps);
+}
+
+function exitDiff() {
+  document.body.dataset.mode = 'edit';
+  document.getElementById('stats').style.display = 'none';
+  // restore two-column layout
+  document.getElementById('inputArea').classList.remove('unified');
+}
+
+function updateStats(ops) {
+  let add=0, del=0, mod=0;
+  for (const o of ops) {
+    if (o.type==='add') add++;
+    else if (o.type==='del') del++;
+    else if (o.type==='mod') mod++;
+  }
+  document.getElementById('statAdd').textContent = add;
+  document.getElementById('statDel').textContent = del;
+  document.getElementById('statMod').textContent = mod;
+  document.getElementById('stats').style.display = (add+del+mod>0) ? 'flex' : 'none';
+}
+
+// ─────────────────────────────────────────────
+//  Render
+// ─────────────────────────────────────────────
+function renderDiff(ops) {
+  const ia = document.getElementById('inputArea');
+  const allEq = ops.every(o=>o.type==='eq');
+
+  if (currentView === 'unified') {
+    ia.classList.add('unified');
+    document.getElementById('diffViewB').innerHTML = '';
+    document.getElementById('diffViewA').innerHTML =
+      (allEq || ops.length===0) ? identicalHtml() : renderUnifiedHtml(ops);
+  } else {
+    ia.classList.remove('unified');
+    if (allEq || ops.length===0) {
+      document.getElementById('diffViewA').innerHTML = identicalHtml();
+      document.getElementById('diffViewB').innerHTML = identicalHtml();
+    } else {
+      const [lH, rH] = renderSideHtml(ops);
+      document.getElementById('diffViewA').innerHTML = lH;
+      document.getElementById('diffViewB').innerHTML = rH;
+    }
+  }
+}
+
+function identicalHtml() {
+  return `<div class="diff-notice">
+    <svg width="38" height="38" viewBox="0 0 40 40" fill="none">
+      <circle cx="20" cy="20" r="18" stroke="#1aad56" stroke-width="2"/>
+      <path d="M12 20l6 6 10-12" stroke="#1aad56" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <p>${t('identical')} ✓</p>
+  </div>`;
+}
+
+function renderSideHtml(ops) {
+  let L='', R='';
+  for (const op of ops) {
+    if (op.type==='eq') {
+      L += row('eq', op.aIdx+1, esc(op.aText));
+      R += row('eq', op.bIdx+1, esc(op.bText));
+    } else if (op.type==='del') {
+      L += row('del', op.aIdx+1, esc(op.aText));
+      R += row('empty', '', ' ');
+    } else if (op.type==='add') {
+      L += row('empty', '', ' ');
+      R += row('add', op.bIdx+1, esc(op.bText));
+    } else {
+      const [hA,hB] = charDiff(op.aText, op.bText);
+      L += row('mod', op.aIdx+1, hA);
+      R += row('mod', op.bIdx+1, hB);
+    }
+  }
+  return [L||emptyHtml(), R||emptyHtml()];
+}
+
+function row(cls, ln, content) {
+  return `<div class="diff-row row-${cls}"><span class="line-num">${ln}</span><span class="diff-cell">${content}</span></div>`;
+}
+function emptyHtml() {
+  return `<div class="diff-notice"><p>${t('empty')}</p></div>`;
+}
+
+function renderUnifiedHtml(ops) {
+  let html = '';
+  let prevType = null;
+  for (const op of ops) {
+    if (op.type==='eq') {
+      if (prevType && prevType!=='eq') html += `<div class="unified-hunk">───</div>`;
+      html += uRow('eq', op.aIdx+1, op.bIdx+1, '\u00a0', esc(op.aText));
+    } else if (op.type==='del') {
+      html += uRow('del', op.aIdx+1, '', '−', esc(op.aText));
+    } else if (op.type==='add') {
+      html += uRow('add', '', op.bIdx+1, '+', esc(op.bText));
+    } else {
+      const [hA,hB] = charDiff(op.aText, op.bText);
+      html += uRow('del', op.aIdx+1, '', '−', hA);
+      html += uRow('add', '', op.bIdx+1, '+', hB);
+    }
+    prevType = op.type;
+  }
+  return html;
+}
+
+function uRow(cls, l1, l2, sign, content) {
+  return `<div class="unified-row unified-${cls}">
+    <div class="unified-nums"><span class="unified-num">${l1}</span><span class="unified-num">${l2}</span></div>
+    <span class="unified-sign">${sign}</span>
+    <span class="unified-cell">${content}</span>
+  </div>`;
+}
+
+// ─────────────────────────────────────────────
+//  File loading
+// ─────────────────────────────────────────────
+function loadFile(side, input) {
+  const file = input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = e => {
+    document.getElementById('text'+side).value = e.target.result;
+    document.getElementById('name'+side).textContent = file.name;
+    const other = side==='A' ? 'textB' : 'textA';
+    if (document.getElementById(other).value) runDiff();
+  };
+  reader.onerror = () => alert(t('fileError'));
+  reader.readAsText(file, 'utf-8');
+  input.value = '';
+}
+
+// ─────────────────────────────────────────────
+//  Helpers
+// ─────────────────────────────────────────────
+function swapPanels() {
+  if (document.body.dataset.mode === 'diff') exitDiff();
+  const ta=document.getElementById('textA'), tb=document.getElementById('textB');
+  const na=document.getElementById('nameA'), nb=document.getElementById('nameB');
+  [ta.value,tb.value]=[tb.value,ta.value];
+  [na.textContent,nb.textContent]=[nb.textContent,na.textContent];
+}
+
+function clearAll() {
+  exitDiff();
+  document.getElementById('textA').value='';
+  document.getElementById('textB').value='';
+  document.getElementById('nameA').textContent='';
+  document.getElementById('nameB').textContent='';
+  document.getElementById('diffViewA').innerHTML='';
+  document.getElementById('diffViewB').innerHTML='';
+  lastOps=null;
+  document.getElementById('stats').style.display='none';
+}
+
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey||e.metaKey)&&e.key==='Enter') { e.preventDefault(); runDiff(); }
+  if (e.key==='Escape' && document.body.dataset.mode==='diff') exitDiff();
+});
+
+// ─────────────────────────────────────────────
+//  Synchronized scroll between side-by-side panels
+// ─────────────────────────────────────────────
+(function () {
+  const va = document.getElementById('diffViewA');
+  const vb = document.getElementById('diffViewB');
+  let syncing = false;
+  va.addEventListener('scroll', () => {
+    if (syncing) return;
+    syncing = true;
+    vb.scrollTop  = va.scrollTop;
+    vb.scrollLeft = va.scrollLeft;
+    syncing = false;
+  });
+  vb.addEventListener('scroll', () => {
+    if (syncing) return;
+    syncing = true;
+    va.scrollTop  = vb.scrollTop;
+    va.scrollLeft = vb.scrollLeft;
+    syncing = false;
+  });
+})();
+
+// ─────────────────────────────────────────────
+//  Init
+// ─────────────────────────────────────────────
+applyLang();
+</script>
+</body>
+</html>
